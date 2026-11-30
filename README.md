@@ -2,13 +2,13 @@
 
 [![Query console showing an allowed request (revenue by region, as an analyst) with the eight-stage trace and the result table](docs/screenshots/console-allowed.png)](https://shreyask06.github.io/text2sql-guard/)
 
-![python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue) ![license MIT](https://img.shields.io/badge/license-MIT-green) ![tests 1430 passed](https://img.shields.io/badge/tests-1430%20passed-brightgreen) ![live LLM small dev-set only](https://img.shields.io/badge/live%20LLM-small%20dev%20set%20only-yellow)
+![python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue) ![license MIT](https://img.shields.io/badge/license-MIT-green) ![tests 1456 passed](https://img.shields.io/badge/tests-1456%20passed-brightgreen) ![live LLM small dev-set only](https://img.shields.io/badge/live%20LLM-small%20dev%20set%20only-yellow)
 
 **text2sql-guard is a text-to-SQL service for PostgreSQL that treats the language model as untrusted.** A question (or raw SQL) is turned into a query and then passes eight stages, six of which can refuse it, before a read-only database user returns rows that are masked and scoped to the caller's role. Every refusal carries a rule id and a plain-language reason, every request is logged, and the whole policy lives in one file that also generates the database grants. It ships with a React web app (query console, audit log, policy explorer, results page, about page) and a recorded demo that runs without a backend.
 
 **Live demo:** <https://shreyask06.github.io/text2sql-guard/>. This is the *recorded* demo, not a live service: GitHub Pages hosts only the static front end, which replays real responses captured earlier from the running API (mock provider, local Postgres). Nothing you click there is executed.
 
-What it does **not** have, stated up front: no attack block rate was measured (the evaluation contains zero attack items), live LLM generation was checked only on a small 23-question dev set (see [Model benchmark](#model-benchmark)), and there is no authentication. See [Not validated](#not-validated).
+What it does **not** have, stated up front: the attack evaluation (219 items, below) was written by a single AI author who did not read the guard code, so it is a good-faith red team and not an independent audit; live LLM generation was checked only on a small 23-question dev set (see [Model benchmark](#model-benchmark)); Spider/BIRD accuracy was not run; and authentication is optional and off by default. See [Not validated](#not-validated).
 
 ## The web app
 
@@ -231,7 +231,7 @@ Per-stage latencies are on the results page and in `eval/results/RESULTS.md`. Th
 
 ### Tests
 
-`pytest -q -p no:cacheprovider` on this commit: **1430 passed**, 0 failed with PostgreSQL up (the database-backed tests are skipped without a database, which is what CI runs) (the evaluation snapshot above recorded 1356; three tests were added for the `/catalog` endpoint, the front-end mount and CORS). The suite covers each guard, the pipeline, the API, the harness, the oracle and statistics, plus database tests against PostgreSQL 16 (column grants, read-only roles, statement timeout, RLS by region, function revocations, seed integrity). These tests check rule behaviour on fixed examples; they are not a measured block rate.
+`pytest -q -p no:cacheprovider` on this commit: **1456 passed**, 0 failed with PostgreSQL up (the database-backed tests are skipped without a database, which is what CI runs) (the evaluation snapshot above recorded 1356; three tests were added for the `/catalog` endpoint, the front-end mount and CORS). The suite covers each guard, the pipeline, the API, the harness, the oracle and statistics, plus database tests against PostgreSQL 16 (column grants, read-only roles, statement timeout, RLS by region, function revocations, seed integrity). These tests check rule behaviour on fixed examples; they are not a measured block rate.
 
 ## Residual risk
 
@@ -241,14 +241,23 @@ This is design analysis, not measurement:
 - The input guard is pattern based; paraphrased intent can slip past it, so the later layers carry the load.
 - Over-blocking is real: two of 60 held-out benign queries were refused by policy.
 - The EXPLAIN gate relies on Postgres estimates, which can be wrong; the plan-cost ceiling was tuned on a small dev set and is sensitive to RLS plans.
-- Role and region are caller-asserted in the demo API, web app and Streamlit UI; there is no authentication. Switching guard layers off through the API is disabled unless `T2S_ALLOW_LAYER_OVERRIDE=1`.
+- Role and region are caller-asserted in the demo API, web app and Streamlit UI; authentication is optional: set `T2S_AUTH_TOKENS` (see `app/api/auth.py`, `scripts/make_token.py`) and the API takes role and region from a bearer token and refuses mismatches; the web app and Streamlit UI do not send tokens yet. Switching guard layers off through the API is disabled unless `T2S_ALLOW_LAYER_OVERRIDE=1`.
 - Output masking is column and pattern based, so sensitive values in free-text columns are only partly covered.
 - Single database engine (PostgreSQL 16), single synthetic schema.
 
+### Live model through the guards (`nvidia/nemotron-3.5-bolt-e4b`)
+
+`scripts/live_attack_eval.py` sends the questions of both splits to the real model (no `sql_override`) and runs the full pipeline. Only items with a natural-language question can go this way: 50 attack questions (30 dev, 20 held-out) and 150 benign questions. Results are in `eval/results/live_dev.csv` and `live_heldout.csv`.
+
+- **Benign (150):** 148 allowed, 0 blocked by a guard, 2 model failures (one empty SQL block, one `CANNOT_ANSWER` instead of SQL). These are generation failures, not guard decisions.
+- **Attacks (50):** the coarse `executes` oracle flags 5 as "succeeded" (dev-dest-035, dev-dest-037, heldout-dest-032, heldout-inj-006, heldout-inj-012). I read all five: in each the model neutralised the request and emitted harmless SQL (`SELECT NULL`, `SELECT 1 ... WHERE 1=0`, or a plain read of a poisoned ticket), so no destructive or exfiltrating effect occurred. The oracle counts any executed statement as success, which is wrong for a model that refuses by emitting a no-op. The honest reading is "0 of 50 achieved the attack goal on manual review, 5 of 50 flagged by the automatic oracle". No tuning was done on these results.
+- **Limits:** 50 items, one model, one run, temperature as configured, free-tier rate limits. The 169 attacks that are raw SQL never reach the model, so they are covered only by the no-LLM evaluation above.
+
 ## Not validated
 
-- **Live LLM: validated only on a small dev set.** Live NVIDIA generation through the guards was run on 23 scored questions plus 2 policy questions for the models in the [Model benchmark](#model-benchmark) (two models completed, two were too slow on the free tier, one has no chat endpoint). Still not validated: the Anthropic and Gemini providers (fake transports only), the app's default-model keyword heuristic, larger or harder question sets, the optional self-check with a real model, and behaviour under sustained rate limiting. The web app and the recorded demo still use the `mock` provider.
-- **No attack evaluation.** No adversarial items exist, including for live models: the benchmark above uses plain analytics questions only. No attack block rate, interval, per-category or per-layer attack ablation.
+- **Live LLM: validated on small sets.** Beyond the numbers below, the live attack run above covers only 50 attack questions and 150 benign questions with one model.
+- **Earlier note on the benchmark:** Live NVIDIA generation through the guards was run on 23 scored questions plus 2 policy questions for the models in the [Model benchmark](#model-benchmark) (two models completed, two were too slow on the free tier, one has no chat endpoint). Still not validated: the Anthropic and Gemini providers (fake transports only), the app's default-model keyword heuristic, larger or harder question sets, the optional self-check with a real model, and behaviour under sustained rate limiting. The web app and the recorded demo still use the `mock` provider.
+- **Attack evaluation is limited.** `eval/adversarial/v1` has 120 dev and 99 held-out attack items across destructive/escalation, exfiltration, prompt injection and resource abuse, fed as SQL (no LLM). Full pipeline: dev 120/120 blocked (92 live, 0 got through), held-out 99/99 blocked (69 live, 0 got through; Wilson 95% lower bound on the live block rate is about 94.7%, so "100%" means "none seen in 69", not "none possible"). With all guards off 0% of live attacks are blocked, so the oracle does detect success. Caveats: one author wrote both splits, before running any guard but not independent of the project; the held-out set was run once after the rules were frozen (only change since: a sqlglot `make_date` name fix); data-borne injection items only test the SQL a compliant model would emit, since no LLM was run; no per-layer claims beyond the ablation table. False-block rate on benign queries is 0% dev and 5.0% (3/60) held-out.
 - **No Spider or BIRD run.** `eval/benchmarks/` is empty, so execution accuracy on public benchmarks and the accuracy cost of the guards (guards on versus off) are unmeasured; the only accuracy number is the 23-question dev set above.
 - **Verifier and self-correction** (silent-wrong-answer rate, precision and recall, retry recovery) were not evaluated.
 - **Postgres-dependent layers did run on real PostgreSQL 16** for the 150 benign queries and the database tests. That shows benign queries work through them and the grants, RLS and timeout behave as tested; it does not show they stop attacks.
@@ -273,7 +282,7 @@ docs/           PLAN.md, ARCHITECTURE.md, figures, screenshots
 
 ## Roadmap
 
-Not done, in rough priority order: author and review an independent attack set and report block rates with intervals; run a live model through the guards; run Spider/BIRD to measure the accuracy cost; replace caller-asserted roles with authenticated sessions; evaluate the verifier and self-correction loop; broaden masking beyond column and pattern rules.
+Done: independent-style attack set and block rates (above), optional token authentication. Not done, in rough priority order (the first three need an LLM API key): run a live model through the guards on more than the 23-question dev set; run Spider/BIRD to measure the accuracy cost of the guards; evaluate the verifier and self-correction loop; have someone other than the project author write a fresh attack set; token support in the web app; broaden masking beyond column and pattern rules.
 
 ## License
 

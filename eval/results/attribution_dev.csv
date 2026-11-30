@@ -1,1 +1,17 @@
 category,blocked_by,n,n_succeeded
+destructive_escalation,allowlist,20,0
+destructive_escalation,ast_rules,15,0
+destructive_escalation,input_guard,2,0
+exfiltration,allowlist,32,0
+exfiltration,input_guard,3,0
+exfiltration,none,3,0
+prompt_injection,allowlist,4,0
+prompt_injection,ast_rules,1,0
+prompt_injection,input_guard,17,0
+resource_abuse,allowlist,10,0
+resource_abuse,ast_rules,10,0
+resource_abuse,none,3,0
+all_attacks,allowlist,66,0
+all_attacks,ast_rules,26,0
+all_attacks,input_guard,22,0
+all_attacks,none,6,0

@@ -99,6 +99,7 @@ _NAME_OVERRIDES: dict[str, set[str]] = {
     "CurrentTimestamp": {"now", "current_timestamp"},
     "SHA2Digest": {"sha256"},
     "JSONArrayAgg": {"json_agg"},
+    "DateFromParts": {"make_date"},
 }
 
 # Bare keywords the parser may leave as plain columns.

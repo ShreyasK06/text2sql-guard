@@ -58,6 +58,7 @@ class QueryResponse(BaseModel):
 class HealthResponse(BaseModel):
     status: str
     db: bool
+    auth: bool = False
     provider: str
 
 

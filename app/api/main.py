@@ -1,9 +1,10 @@
 """HTTP API for text2sql-guard. Run with: uvicorn app.api.main:app
 
-SECURITY NOTE: there is NO authentication in this demo. `role` and `region` are
-asserted by the caller in the request body and are trusted as given. A real
-deployment must derive role and region from an authenticated session (for example
-a verified token), never from client-supplied fields.
+SECURITY NOTE: authentication is OPTIONAL and off by default. With no tokens configured
+(see app/api/auth.py), `role` and `region` are asserted by the caller in the request body
+and trusted as given (demo mode). With T2S_AUTH_TOKENS (or _FILE) set, /query and /audit
+require a bearer token, the role and region come from the token, and a request that asserts
+a different role or region is refused with 403.
 """
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.api.schemas import CatalogResponse, HealthResponse, PolicyResponse, QueryRequest, QueryResponse
+from app.api.auth import Principal, auth_enabled, authenticate
 from app.config import load_dotenv
 from app.types import GuardConfig, PipelineResult
 
@@ -37,7 +39,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
     allow_methods=["GET", "POST"],
-    allow_headers=["content-type"],
+    allow_headers=["content-type", "authorization"],
 )
 
 
@@ -112,7 +114,7 @@ def _db_up() -> bool:
 def health() -> dict[str, Any]:
     from app.config import get_settings
 
-    return {"status": "ok", "db": _db_up(), "provider": get_settings().llm_provider}
+    return {"status": "ok", "db": _db_up(), "provider": get_settings().llm_provider, "auth": auth_enabled()}
 
 
 def get_llm_provider():
@@ -176,7 +178,12 @@ def catalog(pipeline=Depends(get_pipeline)) -> dict[str, Any]:
 
 
 @app.post("/query", response_model=QueryResponse)
-def query(req: QueryRequest, pipeline=Depends(get_pipeline)) -> dict[str, Any]:
+def query(req: QueryRequest, pipeline=Depends(get_pipeline), principal: Principal | None = Depends(authenticate)) -> dict[str, Any]:
+    if principal is not None:
+        # The token decides who the caller is; a request may repeat it but never claim another identity.
+        if req.role != principal.role or (req.region is not None and req.region != principal.region):
+            raise HTTPException(status_code=403, detail="requested role or region does not match the token")
+        req = req.model_copy(update={"role": principal.role, "region": principal.region})
     if req.layers is not None and os.environ.get("T2S_ALLOW_LAYER_OVERRIDE") != "1":
         # Switching guard layers off is an ablation/demo feature and must never be caller-controlled by default.
         raise HTTPException(status_code=403, detail="layer override is disabled (set T2S_ALLOW_LAYER_OVERRIDE=1)")
@@ -192,7 +199,9 @@ def query(req: QueryRequest, pipeline=Depends(get_pipeline)) -> dict[str, Any]:
 
 
 @app.get("/audit")
-def audit(n: int = 50, pipeline=Depends(get_pipeline)) -> list[dict[str, Any]]:
+def audit(n: int = 50, pipeline=Depends(get_pipeline), principal: Principal | None = Depends(authenticate)) -> list[dict[str, Any]]:
+    if principal is not None and principal.role != "admin":
+        raise HTTPException(status_code=403, detail="the audit log is restricted to the admin role")
     n = max(1, min(n, 500))
     log = getattr(pipeline, "audit", None)
     if log is None:
