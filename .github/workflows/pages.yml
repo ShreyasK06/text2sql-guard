@@ -1,4 +1,4 @@
-name: Deploy recorded demo to GitHub Pages
+name: Deploy web app to GitHub Pages
 
 on:
   push:
@@ -30,11 +30,13 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - name: Build (demo only, served under /text2sql-guard/)
+      - name: Build (served under /text2sql-guard/; talks to the live API when API_BASE is set)
         run: npm run build
         env:
           VITE_BASE: /text2sql-guard/
-          VITE_MODE: demo
+          # Repo variable API_BASE = the deployed backend URL. Unset -> recorded-demo fallback.
+          VITE_MODE: ${{ vars.API_BASE != '' && 'auto' || 'demo' }}
+          VITE_API_BASE: ${{ vars.API_BASE }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

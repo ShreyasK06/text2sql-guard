@@ -33,10 +33,13 @@ load_dotenv()
 
 app = FastAPI(title="text2sql-guard", version="0.1.0")
 
-# CORS is open only to localhost origins, so `npm run dev` (Vite on :5173) can call this API.
-# The built front end is served from the same origin and needs no CORS.
+# CORS is open to localhost origins (so `npm run dev` on :5173 can call this API) plus any exact
+# origins listed in T2S_CORS_ORIGINS (comma-separated, e.g. the GitHub Pages site that hosts the
+# front end). The built front end served by this process is same-origin and needs no CORS.
+_extra_origins = [o.strip().rstrip("/") for o in os.environ.get("T2S_CORS_ORIGINS", "").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
+    allow_origins=_extra_origins,
     allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
     allow_methods=["GET", "POST"],
     allow_headers=["content-type", "authorization"],
