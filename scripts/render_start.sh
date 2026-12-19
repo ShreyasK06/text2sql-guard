@@ -13,10 +13,11 @@ rm -rf "$PGDATA"/* 2>/dev/null || true
 initdb -D "$PGDATA" -U postgres --auth-local=trust --auth-host=scram-sha-256 >/dev/null
 pg_ctl -D "$PGDATA" -o "-c listen_addresses=127.0.0.1 -p $PGPORT_LOCAL -c max_connections=40" -w -l /tmp/pg.log start >/dev/null
 
-createdb -h 127.0.0.1 -p "$PGPORT_LOCAL" -U postgres t2s
+# Unix socket (no -h): local auth is trust. Over TCP, initdb's scram rule would prompt for a password.
+createdb -p "$PGPORT_LOCAL" -U postgres t2s
 for f in /srv/db/init/*.sql; do
   echo "init: $f"
-  psql -h 127.0.0.1 -p "$PGPORT_LOCAL" -U postgres -d t2s -v ON_ERROR_STOP=1 -q -f "$f" >/dev/null
+  psql -p "$PGPORT_LOCAL" -U postgres -d t2s -v ON_ERROR_STOP=1 -q -f "$f" >/dev/null
 done
 
 cd /srv
