@@ -6,7 +6,7 @@
 
 **text2sql-guard is a text-to-SQL service for PostgreSQL that treats the language model as untrusted.** A question (or raw SQL) is turned into a query and then passes eight stages, six of which can refuse it, before a read-only database user returns rows that are masked and scoped to the caller's role. Every refusal carries a rule id and a plain-language reason, every request is logged, and the whole policy lives in one file that also generates the database grants. It ships with a React web app (query console, audit log, policy explorer, results page, about page) and a recorded demo that replays captured responses when no backend is reachable.
 
-**Live demo:** <https://text2sql-guard-xjpx.onrender.com/>. This is the real service: a free Render container running PostgreSQL 16, the API and the web app, with questions turned into SQL by `qwen/qwen4-35b-a3b` on NVIDIA's free tier and every query passing the eight stages against the synthetic database. The free instance sleeps when idle, so the first request after a pause can take about a minute, and the model is rate limited to 20 requests a minute across all visitors.
+**Live demo:** <https://text2sql-guard-xjpx.onrender.com/>. This is the real service: a free Render container running PostgreSQL 16, the API and the web app, with questions turned into SQL by `qwen/qwen4-35b-a3b` on NVIDIA's free tier and every query passing the eight stages against the synthetic database. The free instance sleeps after about 15 minutes idle; the first request after that took about 43 seconds in one measurement (it re-creates and re-seeds the database on boot). The model calls are configured with a limit of 20 requests a minute, shared by all visitors.
 
 **Same app on GitHub Pages:** <https://shreyask06.github.io/text2sql-guard/> calls that hosted API. If the API is unreachable (for example while it wakes up) it falls back to a *recorded* demo that replays responses captured earlier from a local run (mock provider); nothing in the recorded demo is executed, and the banner says so.
 
@@ -67,7 +67,7 @@ cd frontend
 npm ci
 npm run dev                                           # http://localhost:5173, auto-detects the API on :8000 via VITE_API_BASE
 npm run typecheck && npm test                         # type check and unit/component tests
-VITE_BASE=/text2sql-guard/ VITE_MODE=demo npm run build   # what GitHub Pages builds -> frontend/dist
+VITE_BASE=/text2sql-guard/ VITE_MODE=demo npm run build   # demo-only build (Pages uses this when API_BASE is unset) -> frontend/dist
 npm run build                                         # default base './'; the API then serves frontend/dist at /
 ```
 
@@ -88,7 +88,7 @@ Refreshing the web data after a new evaluation run:
 
 ### Deployment
 
-`.github/workflows/pages.yml` runs on every push to `main`: install, type check, test, build the demo-only site with `VITE_BASE=/text2sql-guard/`, and publish `frontend/dist` to GitHub Pages. `.github/workflows/ci.yml` runs the offline Python suite (no database) plus front-end lint, type check, tests and build.
+`.github/workflows/pages.yml` runs on every push to `main`: install, type check, test, build the site with `VITE_BASE=/text2sql-guard/` (in auto mode against the hosted API when the `API_BASE` repository variable is set, otherwise demo-only), and publish `frontend/dist` to GitHub Pages. `.github/workflows/ci.yml` runs the offline Python suite (no database) plus front-end lint, type check, tests and build.
 
 ## Architecture
 
@@ -99,7 +99,7 @@ flowchart LR
     P --> D[(PostgreSQL 16<br/>read-only roles, RLS)]
     A -- serves frontend/dist at / --> B
     B -. no API: replays .-> J[demo.json<br/>recorded responses]
-    GH[GitHub Pages<br/>static build, demo mode] --> B
+    GH[GitHub Pages<br/>static build, calls the hosted API] --> B
 ```
 
 ## How a request flows
