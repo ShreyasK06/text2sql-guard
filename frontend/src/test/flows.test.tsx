@@ -44,7 +44,7 @@ describe("demo mode keeps history, saving and export working", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Customer contact details.*manager, west/ }));
     expect(await screen.findByRole("button", { name: /CSV/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /JSON/ })).toBeTruthy();
-    expect(screen.getAllByText(/masked/).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/masked/)).length).toBeGreaterThan(0);
     await waitFor(() => expect(historyStore.get().some((e) => e.text === "list customers with contact details" && e.recorded)).toBe(true));
     // The stored entry never contains rows.
     expect(JSON.stringify(historyStore.get())).not.toMatch(/\*\*\*/);
